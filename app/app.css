@@ -101,6 +101,13 @@ body.on-feed .tabbar button[aria-current="page"] { color: #fff; }
 .intro li small { margin-left: auto; color: var(--muted); font-weight: 600; }
 .intro .hidden-regions { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 .intro .hidden-regions .btn { height: 34px; padding: 0 14px; font-size: 13.5px; }
+.upd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 12px 0 0; }
+.upd .btn { min-height: 40px; padding: 0 16px; font-size: 14.5px; }
+.upd .btn.late { background: var(--accent); color: #fff; }
+.upd .btn.link { min-height: 0; padding: 2px 0; background: none; color: var(--muted); font-size: 13px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.upd-wait { display: flex; align-items: center; gap: 8px; color: var(--text, #fff); font-size: 14px; line-height: 1.4; }
+.upd-wait i { font-style: normal; }
+.intro .upd { margin: -14px 0 22px; }
 .intro .hint { margin-top: 28px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; animation: nudge 1.6s ease-in-out infinite; }
 @keyframes nudge { 50% { transform: translateY(-6px); } }
 .loading-slide, .end-slide { display: grid; place-content: center; gap: 14px; text-align: center; color: var(--muted); padding: 24px; }

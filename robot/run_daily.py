@@ -1,7 +1,8 @@
 """Point d'entrée du robot ACTU, lancé chaque matin par GitHub Actions (et à la demande).
 
-    python robot/run_daily.py           # ne fait rien avant 10h (heure de Paris) ni deux fois par jour
-    python robot/run_daily.py --force   # mise à jour immédiate
+    python robot/run_daily.py                        # seulement si la mise à jour du jour est due (voir due.py)
+    python robot/run_daily.py --force                # mise à jour immédiate de tout
+    python robot/run_daily.py --force --only news    # les articles seulement (bouton « Mettre à jour » d'ACTU)
 """
 import argparse
 import sys
@@ -9,6 +10,7 @@ import traceback
 from datetime import datetime, time as dtime, timedelta
 
 import arte
+import due
 import fulltext
 import news
 import replays
@@ -20,7 +22,7 @@ import translate
 from common import DATA, PARIS, iso, log, now_paris, read_json, write_json
 from news import day_path
 
-UPDATE_HOUR = 10
+UPDATE_HOUR = due.UPDATE_HOUR
 
 
 def step(name, fn, *args):
@@ -42,11 +44,9 @@ def main():
     index_path = DATA / "index.json"
     index = read_json(index_path, {})
     if not args.force:
-        if now.hour < UPDATE_HOUR:
-            log(f"Il est {now:%H:%M} à Paris : la mise à jour se fait à partir de {UPDATE_HOUR}h.")
-            return 0
-        if index.get("last_run") == now.date().isoformat():
-            log("Déjà mis à jour aujourd'hui.")
+        go, why = due.is_due(index, now)
+        log(why)
+        if not go:
             return 0
 
     failed = []
@@ -78,9 +78,12 @@ def main():
         step("recherche", research.update, args.only == "research")
 
     days = sorted((p.stem for p in (DATA / "days").glob("*.json")), reverse=True)
-    tomorrow = datetime.combine(now.date() + timedelta(days=1), dtime(UPDATE_HOUR), PARIS)
-    index.update({"updated": iso(now), "last_run": now.date().isoformat(), "next": iso(tomorrow), "days": days,
-                  "feeds_failed": len(failed)})
+    tomorrow = datetime.combine(due.due_day(now) + timedelta(days=1), dtime(UPDATE_HOUR), PARIS)
+    index.update({"updated": iso(now), "next": iso(tomorrow), "days": days})
+    if args.only is None:  # la mise à jour complète du jour est faite (une mise à jour des articles seuls ne compte pas)
+        index["last_run"] = due.due_day(now).isoformat()
+    if args.only in (None, "news"):
+        index["feeds_failed"] = len(failed)
     write_json(index_path, index, pretty=True)
     log(f"Terminé : {len(days)} éditions disponibles.")
     return 0

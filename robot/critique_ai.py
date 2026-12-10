@@ -22,7 +22,7 @@ MODEL_URL = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/
 MODEL_NAME = "Qwen3-4B (IA libre)"
 AI_VERSION = 1
 PER_REGION = 3              # les articles « à la une » de chaque région
-SECONDS = 18 * 60           # temps d'analyse par passage (la suite au passage suivant)
+SECONDS = int(os.environ.get("ACTU_AI_SECONDS") or 18 * 60)  # temps d'analyse par passage (la suite au suivant)
 TEXT_CHARS = 3600           # longueur d'article confiée à l'IA
 
 SYSTEM = ("Tu es un journaliste chevronné et un formateur en éducation aux médias. Tu écris en français, avec précision et "

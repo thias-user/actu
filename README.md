@@ -18,6 +18,12 @@ puis Partager → « Sur l'écran d'accueil ». Adresse : https://thias-user.git
 | **ARTE** | Les documentaires et reportages en accès libre sur les chaînes YouTube d'ARTE (sans concerts ni films), classés par sujet (géopolitique, histoire, psychologie et quête de sens, philosophie, art…) et par région du monde. La recherche porte sur les titres, les descriptions complètes et les mots-clés des vidéos, tolère pluriels et petites fautes, et classe par pertinence. Miniatures en haute définition. |
 | **Recherche** | Recherche par mots-clés dans les publications scientifiques (OpenAlex, HAL), et une sélection par thème renouvelée tous les 3 mois. Choisissez 1 à 5 articles (＋ Synthèse) : un agent IA en fait une synthèse sur le modèle de l'épreuve de la BCE (voir plus bas). |
 
+**Mettre à jour les articles** (en tête d'« À la une », et dans Réglages) : ACTU ouvre une demande GitHub pré-remplie
+« Mise à jour ACTU … », que vous validez (« Submit new issue », avec votre compte GitHub). Le robot cherche aussitôt les
+derniers articles, les traduit, prépare leurs schémas (6 minutes d'analyses par l'IA au plus, la suite au passage suivant),
+publie la nouvelle édition et ferme la demande : 15 minutes environ. ACTU regarde chaque minute et prévient quand les
+nouveaux articles sont arrivés. Seules les demandes du propriétaire du projet sont prises en compte.
+
 Dans **Réglages** (roue dentée) : régions affichées, leur ordre et le **nombre d'articles par région (jusqu'à tous)**, la **traduction en
 français**, centres d'intérêt, **thèmes personnalisés**, et le **code de lecture** qui permet de lire les articles en accès libre en entier dans l'application.
 
@@ -90,13 +96,17 @@ apparaît en clair, dans la demande GitHub.
 - `robot/` : le robot Python qui lit environ 90 flux RSS de journaux, les chaînes YouTube, Bluesky, TF1+, france.tv, OpenAlex et HAL,
   puis écrit les fichiers de `app/data/`. Il s'identifie honnêtement et respecte les sites qui refusent les robots.
 - `.github/workflows/actu.yml` : GitHub lance le robot chaque matin vers 10h (heure de Paris), enregistre les nouvelles données
-  et republie le site sur GitHub Pages. Gratuit, et sans que votre ordinateur soit allumé.
+  et republie le site sur GitHub Pages. Gratuit, et sans que votre ordinateur soit allumé. GitHub retardant parfois ses
+  tâches planifiées de plusieurs heures, il y a six rendez-vous par jour : le premier qui arrive après 10h fait la mise à jour,
+  les autres s'arrêtent en quelques secondes (`robot/due.py`) ; un passage qui arrive après minuit rattrape la veille.
+  La publication est retentée une fois si GitHub la refuse, et refaite après chaque mise à jour.
 
 ## Modifier
 
 - Ajouter un journal : une ligne `F(...)` dans `robot/config.py` (section `FEEDS`).
 - Ajouter un thème pour tout le monde : `app/themes.json`. Pour vous seul : Réglages → Mes thèmes personnalisés.
-- Mise à jour immédiate : onglet **Actions** du dépôt GitHub → « ACTU – mise à jour et publication » → **Run workflow**.
+- Mise à jour immédiate : bouton **Mettre à jour les articles** d'ACTU (les articles seulement), ou onglet **Actions** du
+  dépôt GitHub → « ACTU – mise à jour et publication » → **Run workflow** (tout : articles, replays, ARTE, recherche).
 - Facultatif : un quota OpenAlex personnel et gratuit (clé à créer sur openalex.org) dans le secret GitHub `OPENALEX_API_KEY`.
 
 Tester en local : `pip install -r robot/requirements.txt`, puis `python robot/run_daily.py --force` et `python -m http.server --directory app`.

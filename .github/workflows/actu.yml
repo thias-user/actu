@@ -2,9 +2,15 @@ name: ACTU – mise à jour et publication
 
 on:
   schedule:
-    # 10h à Paris = 9h UTC l'hiver, 8h UTC l'été : on passe aux deux heures, le robot ne travaille qu'une fois par jour.
-    - cron: "5 8 * * *"
-    - cron: "5 9 * * *"
+    # 10h à Paris = 9h UTC l'hiver, 8h UTC l'été. GitHub lance parfois ces tâches avec des heures de retard : plusieurs
+    # rendez-vous dans la journée (loin du début d'heure, le plus chargé) ; le premier qui arrive après 10h fait la mise à
+    # jour, les suivants s'arrêtent en quelques secondes (robot/due.py).
+    - cron: "23 8 * * *"
+    - cron: "23 9 * * *"
+    - cron: "41 10 * * *"
+    - cron: "41 12 * * *"
+    - cron: "41 15 * * *"
+    - cron: "41 18 * * *"
   workflow_dispatch:
     inputs:
       force:
@@ -15,6 +21,9 @@ on:
         description: "Une seule partie (vide = tout ; traduction, replays, arte, research)"
         type: string
         default: ""
+  # bouton « Mettre à jour les articles » d'ACTU : une demande « Mise à jour ACTU … » ouverte par le propriétaire
+  issues:
+    types: [opened]
   push:
     branches: [main]
     paths: ["app/**", "robot/**", ".github/workflows/**"]
@@ -23,14 +32,42 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  issues: write
 
 concurrency:
-  group: actu
+  # les autres demandes (synthèses de recherche, demandes d'un tiers) ne doivent pas prendre la place d'une mise à jour
+  group: ${{ (github.event_name == 'issues' && !(github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, 'Mise à jour ACTU'))) && format('actu-ignore-{0}', github.run_id) || 'actu' }}
   cancel-in-progress: false
 
+env:
+  # mise à jour demandée depuis ACTU : tout de suite, les articles seulement
+  ASKED: ${{ github.event_name == 'issues' && 'true' || '' }}
+
 jobs:
+  check:
+    if: >-
+      github.event_name != 'push' && (github.event_name != 'issues' ||
+      (github.event.issue.user.login == github.repository_owner && startsWith(github.event.issue.title, 'Mise à jour ACTU')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.due.outputs.go }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            robot/due.py
+            app/data/index.json
+          sparse-checkout-cone-mode: false
+      - name: La mise à jour du jour est-elle due ?
+        id: due
+        env:
+          FORCE: ${{ (github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && inputs.force)) && '--force' || '' }}
+        run: python3 robot/due.py $FORCE
+
   update:
-    if: github.event_name != 'push'
+    needs: check
+    if: needs.check.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -91,8 +128,10 @@ jobs:
         env:
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
           ACTU_READ_KEY: ${{ secrets.ACTU_READ_KEY }}
-          FORCE: ${{ (github.event_name == 'workflow_dispatch' && inputs.force) && '--force' || '' }}
-          ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.only || '' }}
+          FORCE: ${{ (github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && inputs.force)) && '--force' || '' }}
+          ONLY: ${{ github.event_name == 'issues' && 'news' || (github.event_name == 'workflow_dispatch' && inputs.only || '') }}
+          # mise à jour demandée : 6 minutes d'analyses par l'IA au plus, la suite au passage suivant
+          ACTU_AI_SECONDS: ${{ github.event_name == 'issues' && '360' || '' }}
         run: python robot/run_daily.py $FORCE ${ONLY:+--only "$ONLY"}
       - name: Enregistrement des nouvelles données
         id: save
@@ -103,14 +142,17 @@ jobs:
           if git diff --cached --quiet; then
             echo "Rien de nouveau"
           else
-            git commit -m "Édition du $(TZ=Europe/Paris date +%d/%m/%Y)"
+            if [ -n "$ASKED" ]; then msg="Mise à jour demandée du $(TZ=Europe/Paris date '+%d/%m/%Y à %H:%M')"
+            else msg="Édition du $(TZ=Europe/Paris date +%d/%m/%Y)"; fi
+            git commit -m "$msg"
             for i in 1 2 3 4 5; do git pull --rebase -q && git push && break; sleep 15; done
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
   deploy:
     needs: update
-    if: always() && (github.event_name == 'push' || needs.update.outputs.changed == 'true')
+    # après chaque mise à jour, même sans nouveauté : rattrape une publication qui aurait échoué la fois précédente
+    if: always() && (github.event_name == 'push' || needs.update.result == 'success')
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -124,4 +166,37 @@ jobs:
         with:
           path: app
       - id: pages
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+      # GitHub refuse parfois la publication un court instant : une seconde tentative une minute plus tard
+      - if: steps.pages.outcome == 'failure'
+        run: sleep 60
+      - if: steps.pages.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+
+  # réponse à la demande faite depuis ACTU, puis fermeture
+  answer:
+    needs: [check, update, deploy]
+    if: always() && github.event_name == 'issues' && needs.check.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Réponse et fermeture de la demande
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          UPDATE: ${{ needs.update.result }}
+          CHANGED: ${{ needs.update.outputs.changed }}
+          DEPLOY: ${{ needs.deploy.result }}
+        run: |
+          if [ "$UPDATE" = success ] && [ "$CHANGED" != true ]; then
+            msg="Rien de nouveau depuis la dernière mise à jour."
+          elif [ "$UPDATE" = success ] && [ "$DEPLOY" = success ]; then
+            msg="Mise à jour faite : les nouveaux articles sont dans ACTU."
+          elif [ "$UPDATE" = success ]; then
+            msg="Articles mis à jour, mais la publication du site a échoué : ils arriveront avec la prochaine mise à jour."
+          else
+            msg="La mise à jour a échoué (voir le journal du robot dans l'onglet Actions). Réessayez dans quelques minutes."
+          fi
+          gh issue comment "$ISSUE" -R "$REPO" --body "$msg"
+          gh issue close "$ISSUE" -R "$REPO"

@@ -1,8 +1,9 @@
 /* ACTU — application web installable. Aucune donnée n'est stockée sur le téléphone hormis vos réglages. */
 'use strict';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const DATA = 'data/';
+const REPO = 'thias-user/actu';
 const REGIONS = {
   fr: { label: 'France', flag: '🇫🇷', color: 'var(--fr)', ink: '#fff' },
   eu: { label: 'Europe', flag: '🇪🇺', color: 'var(--eu)', ink: '#000' },
@@ -66,6 +67,8 @@ function duration(sec) {
   return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
 }
 
+/** Version de l'édition du jour dans les adresses : après une mise à jour, aucune copie périmée (téléphone ou réseau). */
+const versioned = (path) => path + (path.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(state.index?.updated || '');
 async function getJSON(path, fresh = false) {
   const res = await fetch(DATA + path, { cache: fresh ? 'no-cache' : 'default' });
   if (!res.ok) throw new Error(`${path} : ${res.status}`);
@@ -73,7 +76,7 @@ async function getJSON(path, fresh = false) {
 }
 function loadDay(date) {
   if (!state.days.has(date)) {
-    const p = getJSON(`days/${date}.json`, date === state.index.days[0])
+    const p = getJSON(date === state.index.days[0] ? versioned(`days/${date}.json`) : `days/${date}.json`, date === state.index.days[0])
       .then((d) => { state.loaded.set(date, d); return d; })
       .catch((e) => { state.days.delete(date); throw e; });
     state.days.set(date, p);
@@ -243,7 +246,7 @@ async function loadNextDay() {
   }
   feed.loading = false;
   if (feed.next >= state.index.days.length) {
-    feed.el.insertAdjacentHTML('beforeend', '<div class="slide end-slide"><h2>Vous êtes à jour</h2><p>Il n’y a pas d’édition plus ancienne.<br>La prochaine arrive demain matin à 10h.</p></div>');
+    feed.el.insertAdjacentHTML('beforeend', '<div class="slide end-slide"><h2>Vous êtes à jour</h2><p>Il n’y a pas d’édition plus ancienne.<br>La prochaine arrive demain matin vers 10h.</p></div>');
   }
 }
 
@@ -257,7 +260,8 @@ function renderDay(day, isFirst) {
   intro.innerHTML = `
     <div class="kicker">${esc(cap(fmtLong.format(new Date(day.date + 'T12:00:00'))))}</div>
     <h2>${isFirst && day.date === todayISO() ? 'L’essentiel du jour' : `L’édition ${day.date === addDays(todayISO(), -1) ? 'd’hier' : 'du ' + esc(fmtShort.format(new Date(day.date + 'T12:00:00')))}`}</h2>
-    <p class="sub">${isFirst && updated ? `Mise à jour ${updated.toDateString() === new Date().toDateString() ? 'aujourd’hui' : 'le ' + esc(fmtShort.format(updated))} à ${esc(fmtTime.format(updated))} · prochaine demain à 10h` : 'Suite de votre fil : les articles de la veille.'}</p>
+    <p class="sub">${isFirst && updated ? `Mise à jour ${updated.toDateString() === new Date().toDateString() ? 'aujourd’hui' : 'le ' + esc(fmtShort.format(updated))} à ${esc(fmtTime.format(updated))} · ${Update.late() ? 'l’édition de 10h a du retard' : `prochaine ${Update.nextLabel()} vers 10h`}` : 'Suite de votre fil : les articles de la veille.'}</p>
+    ${isFirst ? `<div class="upd" data-upd>${Update.row()}</div>` : ''}
     <ol>${regions.map(([r, l]) => `<li style="--rc:${REGIONS[r].color}"><span class="sw"></span>${REGIONS[r].flag} ${REGIONS[r].label}<small>${l.length} article${l.length > 1 ? 's' : ''}</small></li>`).join('') || '<li>Aucune région choisie : voir Réglages</li>'}</ol>
     ${isFirst && hidden.length ? `<div class="hidden-regions">Masquée${hidden.length > 1 ? 's' : ''} : ${hidden.map((r) => REGIONS[r.id].flag + ' ' + REGIONS[r.id].label).join(', ')}<button class="btn" data-action="show-regions">Afficher</button></div>` : ''}
     <div class="hint"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Glissez vers le haut</div>`;
@@ -387,7 +391,8 @@ const reader = {
       const job = (async () => {
         if (typeof DecompressionStream === 'undefined') throw new Error('old');
         const key = await this.getKey();
-        const res = await fetch(`${DATA}${kind}/${date}.bin`, { cache: date === state.index.days[0] ? 'no-cache' : 'default' });
+        const first = date === state.index.days[0];
+        const res = await fetch(`${DATA}${first ? versioned(`${kind}/${date}.bin`) : `${kind}/${date}.bin`}`, { cache: first ? 'no-cache' : 'default' });
         if (res.status === 404) return {};
         if (!res.ok) throw new Error('net');
         const buf = new Uint8Array(await res.arrayBuffer());
@@ -1016,9 +1021,11 @@ function openSettings() {
     </form>
     <h3>Mises à jour</h3>
     <div class="kv"><span>Dernière édition</span><span>${idx?.updated ? esc(cap(fmtLong.format(new Date(idx.updated)))) + ' à ' + esc(fmtTime.format(new Date(idx.updated))) : '—'}</span></div>
-    <div class="kv"><span>Prochaine</span><span>Chaque matin à 10h</span></div>
+    <div class="kv"><span>Prochaine</span><span>Chaque matin vers 10h</span></div>
     <div class="kv"><span>Recherche scientifique</span><span>Tous les 3 mois</span></div>
-    <div class="btn-row"><button class="btn" data-action="reload">Actualiser maintenant</button></div>
+    <div class="upd" data-upd>${Update.row()}</div>
+    <p class="small">« Mettre à jour les articles » ouvre une demande GitHub pré-remplie : validez-la avec « Submit new issue » (votre compte GitHub). Le robot cherche les derniers articles, les traduit et prépare leurs schémas, en 15 minutes environ ; ACTU vous prévient quand ils sont arrivés.</p>
+    <div class="btn-row"><button class="btn" data-action="reload">Recharger l’application</button></div>
     <h3>Stockage</h3>
     <p class="small">ACTU ne garde sur ce téléphone que vos réglages (quelques octets) et la coquille de l’application (≈ 100 Ko) pour démarrer vite. Articles, vidéos et images sont lus en direct sur internet.</p>
     <div class="btn-row"><button class="btn" id="st-clear">Vider le cache</button></div>
@@ -1131,12 +1138,90 @@ function showTab(name) {
 /* ---------------------------------------------------------------- démarrage */
 async function checkUpdate() {
   try {
-    const idx = await getJSON('index.json', true);
+    const idx = await getJSON('index.json?t=' + Math.floor(Date.now() / 60e3), true);
     if (state.index && idx.updated !== state.index.updated) {
       toast('Nouvelle édition disponible <button data-action="reload">Afficher</button>', 0);
     }
   } catch { /* hors connexion */ }
 }
+
+/* ---------------------------------------------------------------- mise à jour des articles à la demande
+   Le site étant public et sans serveur, ACTU ne peut pas lancer le robot elle-même : elle ouvre une demande GitHub
+   « Mise à jour ACTU … » pré-remplie, que l'on valide. Le robot (.github/workflows/actu.yml) cherche aussitôt les
+   derniers articles, publie la nouvelle édition et ferme la demande ; ACTU regarde chaque minute si elle est arrivée. */
+const Update = (() => {
+  const LIMIT = 50 * 60e3;  // au-delà, la demande n'a sans doute pas été validée
+  let timer = null;
+  const pending = () => {
+    const w = store.get('upd-wait', null);
+    if (w && Date.now() - w.asked > LIMIT) {
+      store.set('upd-wait', null);
+      toast('Les nouveaux articles ne sont pas arrivés. Avez-vous validé la demande dans GitHub (« Submit new issue ») ? Vous pouvez la refaire.', 8000);
+      return null;
+    }
+    return w;
+  };
+  function issueURL(asked) {
+    const d = new Date(asked);
+    const title = `Mise à jour ACTU — ${fmtShort.format(d)} à ${fmtTime.format(d)}`;
+    const body = 'Demande envoyée par ACTU (bouton « Mettre à jour les articles »). Validez avec « Submit new issue » : le robot cherche les derniers articles, publie la nouvelle édition (15 minutes environ), puis ferme cette demande.';
+    return `https://github.com/${REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+  }
+  /** Le bouton, ou l'état de la demande en cours. */
+  function row() {
+    const w = pending();
+    if (!w) return `<button class="btn${late() ? ' late' : ''}" data-action="ask-update"><span aria-hidden="true">↻</span> Mettre à jour les articles</button>`;
+    const eta = new Date(w.asked + 15 * 60e3);
+    return `<span class="upd-wait"><i aria-hidden="true">⏳</i>Mise à jour demandée à ${esc(fmtTime.format(new Date(w.asked)))} · nouveaux articles vers ${esc(fmtTime.format(eta))}</span>
+      <button class="btn link" data-action="reopen-update">Demande pas validée ? La rouvrir</button>`;
+  }
+  /** La mise à jour de 10h aurait dû arriver (GitHub lance parfois le robot avec des heures de retard). */
+  function late() {
+    const next = Date.parse(state.index?.next || '');
+    return next > 0 && Date.now() > next + 30 * 60e3;
+  }
+  function nextLabel() {
+    const next = new Date(state.index?.next || 0);
+    return isoDate(next) === todayISO() ? 'aujourd’hui' : 'demain';
+  }
+  function paint() { $$('[data-upd]').forEach((el) => { el.innerHTML = row(); }); }
+  function ask() {
+    const asked = Date.now();
+    store.set('upd-wait', { asked, from: state.index?.updated || '' });
+    window.open(issueURL(asked), '_blank', 'noopener');
+    toast('Validez la demande dans GitHub avec « Submit new issue ». ACTU vous prévient quand les nouveaux articles sont arrivés (15 minutes environ).', 8000);
+    paint();
+    poll();
+  }
+  function reopen() {
+    const w = pending();
+    if (w) window.open(issueURL(w.asked), '_blank', 'noopener'); else ask();
+  }
+  async function check() {
+    const w = pending();
+    if (!w) { paint(); return; }
+    try {
+      const idx = await getJSON('index.json?t=' + Date.now(), true);
+      if (idx.updated && idx.updated !== w.from && Date.parse(idx.updated) > w.asked - 5 * 60e3) {
+        store.set('upd-wait', null);
+        paint();
+        if (idx.updated !== state.index?.updated) toast('Nouveaux articles arrivés <button data-action="reload">Afficher</button>', 0);
+      }
+    } catch { /* hors connexion : on réessaiera */ }
+  }
+  function poll() {
+    clearTimeout(timer);
+    timer = null;
+    if (!pending()) return;
+    const tick = async () => {
+      if (document.visibilityState === 'visible') await check();
+      timer = pending() ? setTimeout(tick, 60e3) : null;
+    };
+    timer = setTimeout(tick, 60e3);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && pending()) { check(); poll(); } });
+  return { row, ask, reopen, poll, check, late, nextLabel };
+})();
 
 async function boot() {
   sheet.el = $('#sheet');
@@ -1146,6 +1231,8 @@ async function boot() {
     if (act === 'close') closeSheet();
     else if (act === 'settings') openSettings();
     else if (act === 'reload') location.reload();
+    else if (act === 'ask-update') Update.ask();
+    else if (act === 'reopen-update') Update.reopen();
     else if (act === 'show-regions') { store.set('regions', regionPrefs().map((r) => ({ ...r, on: true }))); initFeed(); }
     else if (act === 'hide-install') { $('#install').hidden = true; store.set('installHidden', true); }
     const tab = ev.target.closest('[data-tab]')?.dataset.tab;
@@ -1169,7 +1256,7 @@ async function boot() {
   if (isIOS && !standalone && !store.get('installHidden', false)) $('#install').hidden = false;
 
   try {
-    const [index, themes] = await Promise.all([getJSON('index.json', true), fetch('themes.json').then((r) => r.json())]);
+    const [index, themes] = await Promise.all([getJSON('index.json?t=' + Math.floor(Date.now() / 60e3), true), fetch('themes.json').then((r) => r.json())]);
     state.index = index;
     state.themes = themes;
   } catch {
@@ -1177,6 +1264,8 @@ async function boot() {
     return;
   }
   initFeed();
+  Update.check();
+  Update.poll();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
